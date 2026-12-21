@@ -260,6 +260,12 @@ select.select{padding:8px 30px 8px 11px; font-weight:600; font-size:13px;}
 .sum-chip .v{font-family:var(--font-mono); font-size:15px; font-weight:600; margin-top:3px;}
 
 /* ============ TABLES ============ */
+.ar-kpis{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:14px;}
+.ar-row{cursor:pointer;}
+.ar-table .res-casa{display:block;margin:2px 0 0;color:var(--text-3);font-size:11px;font-weight:500;}
+.ar-table td,.ar-table th{padding-left:10px;padding-right:10px;}
+.ar-grid{align-items:start;}
+@media(max-width:900px){.ar-kpis{grid-template-columns:repeat(2,minmax(0,1fr));}}
 .reservas-table{font-size:12.5px;}
 .reservas-table tbody td{padding-top:7px;padding-bottom:7px;}
 .reservas-table .res-casa{margin-left:8px;color:var(--text-3);font-size:11px;font-weight:500;}
@@ -822,6 +828,32 @@ function parseReservas(rows){
     };
   }).filter(r=>r.checkin && r.checkout);
 }
+function parsePgtos(rows){
+  // Aba PGTOS: o cabeçalho "Parcela" ancora as colunas (contrato, hóspede, total, parcela, vencimento, previsto, pago, data do pagamento),
+  // então a leitura não depende de onde a faixa da planilha começa.
+  let h=-1, c=-1;
+  for(let i=0;i<rows.length&&h<0;i++){ const j=(rows[i]||[]).findIndex(v=>String(v||'').trim().toLowerCase()==='parcela'); if(j>=3){ h=i; c=j; } }
+  if(h<0) return [];
+  return rows.slice(h+1).map(row=>{
+    const chave=safeText(row[c-3]).trim(), parc=safeText(row[c]).trim().match(/^(\d+)\s*de\s*(\d+)$/i);
+    const venc=excelDateToISO(row[c+1]);
+    if(!chave || !parc || !venc) return null;
+    return {chave, ids:chave.split('+').map(x=>x.trim()).filter(Boolean), hospede:safeText(row[c-2]).trim(), total:Number(row[c-1]||0),
+      n:Number(parc[1]), de:Number(parc[2]), vencimento:venc, previsto:Number(row[c+2]||0), pago:Number(row[c+3]||0), dataPgto:excelDateToISO(row[c+4])};
+  }).filter(Boolean);
+}
+// O recebido de cada locação vem da PGTOS quando ela tem cronograma; contratos de várias locações (ex.: "LOC-005 + LOC-006") são rateados pela receita.
+function applyPgtos(){
+  state.reservas.forEach(r=>{ r.recebidoPlanilha=r.recebido; r.comCronograma=false; });
+  const grupos=new Map();
+  state.pgtos.forEach(p=>{ const g=grupos.get(p.chave)||{ids:p.ids,pago:0}; g.pago+=p.pago; grupos.set(p.chave,g); });
+  const receitaDe=r=>diffNights(r.checkin,r.checkout)*Number(r.valorDiaria||0);
+  grupos.forEach(g=>{
+    const rs=g.ids.map(id=>state.reservas.find(r=>r.id===id)).filter(Boolean);
+    const base=rs.reduce((t,r)=>t+receitaDe(r),0);
+    rs.forEach(r=>{ r.recebido=base>0 ? g.pago*receitaDe(r)/base : 0; r.comCronograma=true; });
+  });
+}
 function parseDespesas(rows){
   return rows.slice(5).filter(row=>row[0] && Number(row[3]||0)!==0).map((row,index)=>({
     id:'DESP-'+String(index+1).padStart(3,'0'), data:excelDateToISO(row[0]), categoria:safeText(row[1]||'Outro'),
@@ -835,6 +867,8 @@ async function loadWorkbookData(){
   const workbook=XLSX.read(await response.arrayBuffer(),{type:'array',cellDates:true});
   state.reservas=parseReservas(readSheetRows(workbook,'RESERVAS'));
   state.despesas=parseDespesas(readSheetRows(workbook,'DESPESAS CASA'));
+  try{ state.pgtos=parsePgtos(readSheetRows(workbook,'PGTOS')); }catch(error){ state.pgtos=[]; }
+  applyPgtos();
   state.sourceLoadedAt=new Date();
 }
 function normalizeHolidayItems(payload){
@@ -1086,6 +1120,7 @@ const NAV = [
   {id:'agenda', label:'Agenda', icon:'calendar', sub:''},
   {id:'reservas', label:'Reservas', icon:'list', sub:'Todas as locações cadastradas'},
   {id:'diarias', label:'Diárias de referência', icon:'tag', sub:'Quanto foi cobrado por mês e tipo de período'},
+  {id:'areceber', label:'A receber', icon:'wallet', sub:'Saldo pendente por locação e fluxo de caixa mensal'},
   {id:'pessoas', label:'Média por Pessoas', icon:'users', sub:'Perfil dos grupos por casa e por locação'},
   {id:'despesas', label:'Despesas da casa', icon:'wallet', sub:'Custos gerais e vinculados a reservas'},
   {id:'relatorios', label:'Relatórios', icon:'chart', sub:'Tendências, canais e indicadores'},
@@ -1803,6 +1838,130 @@ function openRefDetail(key){
 }
 
 /* ================================================================
+   VIEW: A RECEBER
+   Saldo remanescente de cada locação (receita − recebido) e fluxo de caixa mensal.
+   O recebido e os vencimentos vêm da aba PGTOS; sem cronograma na PGTOS o saldo entra em "Sem cronograma".
+   ================================================================ */
+const AR_MESES=['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+function arMesLabel(k){ return AR_MESES[Number(k.slice(5,7))-1]+'/'+k.slice(2,4); }
+function arAberto(p){ return Math.max(0,p.previsto-p.pago); }
+function arContratos(){
+  const m=new Map(); (state.pgtos||[]).forEach(p=>{ const l=m.get(p.chave)||[]; l.push(p); m.set(p.chave,l); });
+  return m;
+}
+function arDiasAtraso(venc,hoje){ return Math.round((parseISO(hoje)-parseISO(venc))/86400000); }
+function viewAReceber(){
+  const root=document.getElementById('view-root');
+  const hoje=toKey(new Date());
+  const contratos=arContratos();
+  const pendentes=state.reservas.filter(r=>blocking(r)&&!isCourtesy(r)&&channelMatches(r)&&computeR(r).balance>0.004);
+  const idsVisiveis=new Set(state.reservas.filter(r=>blocking(r)&&!isCourtesy(r)&&channelMatches(r)).map(r=>r.id));
+  const linhas=pendentes.map(r=>{
+    const c=computeR(r);
+    const chave=[...contratos.keys()].find(k=>contratos.get(k)[0].ids.includes(r.id));
+    const abertas=chave?contratos.get(chave).filter(p=>arAberto(p)>0.004).sort((a,b)=>a.vencimento.localeCompare(b.vencimento)):[];
+    let situacao, ordem, prox=null;
+    if(!chave){ situacao='sem'; ordem=3; }
+    else if(!abertas.length){ situacao='semparcela'; ordem=2; }
+    else { prox=abertas[0]; const atrasada=abertas.find(p=>p.vencimento<hoje); if(atrasada){ situacao='atrasado'; ordem=0; prox=atrasada; } else { situacao='avencer'; ordem=1; } }
+    return {r,c,chave,prox,situacao,ordem};
+  }).sort((a,b)=>a.ordem-b.ordem || String(a.prox?.vencimento||a.r.checkin).localeCompare(String(b.prox?.vencimento||b.r.checkin)));
+
+  // Parcelas dos contratos que envolvem as locações visíveis
+  const parcelas=[]; contratos.forEach(l=>{ if(l[0].ids.some(id=>idsVisiveis.has(id))) parcelas.push(...l); });
+  const em30=toKey(addDays(parseISO(hoje),30));
+  const total=linhas.reduce((t,x)=>t+x.c.balance,0);
+  const atrasado=parcelas.filter(p=>p.vencimento<hoje).reduce((t,p)=>t+arAberto(p),0);
+  const prox30=parcelas.filter(p=>p.vencimento>=hoje&&p.vencimento<=em30).reduce((t,p)=>t+arAberto(p),0);
+  const semCrono=linhas.filter(x=>x.situacao==='sem'||x.situacao==='semparcela').reduce((t,x)=>t+x.c.balance,0);
+
+  // Fluxo mensal: recebido no mês do pagamento; em aberto no mês do vencimento
+  const meses=new Map(); const mes=k=>{ const key=k.slice(0,7); if(!meses.has(key)) meses.set(key,{rec:0,atr:0,ven:0}); return meses.get(key); };
+  parcelas.forEach(p=>{
+    if(p.pago>0) mes(p.dataPgto||p.vencimento).rec+=p.pago;
+    const ab=arAberto(p); if(ab>0.004){ if(p.vencimento<hoje) mes(p.vencimento).atr+=ab; else mes(p.vencimento).ven+=ab; }
+  });
+  const chaves=[...meses.keys()].sort();
+  if(chaves.length){ // preenche meses sem movimento entre o primeiro e o último
+    let [y,m]=chaves[0].split('-').map(Number); const [yf,mf]=chaves[chaves.length-1].split('-').map(Number);
+    while(y<yf||(y===yf&&m<=mf)){ mes(`${y}-${pad(m)}-01`); m++; if(m>12){m=1;y++;} }
+  }
+  const mk=[...meses.keys()].sort();
+  const tot=mk.reduce((t,k)=>({rec:t.rec+meses.get(k).rec,atr:t.atr+meses.get(k).atr,ven:t.ven+meses.get(k).ven}),{rec:0,atr:0,ven:0});
+
+  if(!linhas.length && !mk.length){
+    root.innerHTML=`<div class="card"><div class="empty-state">${icon('wallet',24)}<b>Nada a receber</b>Não há saldo pendente nas locações${state.property?' de '+state.property:''}.</div></div>`;
+    return;
+  }
+  const sitHTML=x=>{
+    if(x.situacao==='atrasado') return `<span class="pill pill-coral"><i class="pill-dot"></i>Atrasado ${arDiasAtraso(x.prox.vencimento,hoje)} d</span>`;
+    if(x.situacao==='avencer') return `<span class="pill pill-gold"><i class="pill-dot"></i>A vencer</span>`;
+    if(x.situacao==='semparcela') return `<span class="pill pill-muted"><i class="pill-dot"></i>Sem parcela em aberto</span>`;
+    return `<span class="pill pill-muted"><i class="pill-dot"></i>Sem cronograma</span>`;
+  };
+  const kpi=(t,v,d)=>`<div class="summary-metric"><div><span>${t}</span><span class="metric-detail">${d}</span></div><b>${v}</b></div>`;
+  root.innerHTML=`
+  <div class="summary-metrics ar-kpis">
+    ${kpi('Total a receber',fmtMoney(total),`${linhas.length} locação(ões) pendente(s)`)}
+    ${kpi('Em atraso',fmtMoney(atrasado),'parcelas vencidas e não pagas')}
+    ${kpi('Próximos 30 dias',fmtMoney(prox30),'parcelas a vencer')}
+    ${kpi('Sem cronograma',fmtMoney(semCrono),'saldo sem vencimento na PGTOS')}
+  </div>
+  <div class="two-col-equal ar-grid">
+    <div class="card">
+      <div class="card-head"><h3>Locações pendentes</h3><span class="hint">${state.property||'Todas as casas'} · ${channelLabel()} · clique para ver as parcelas</span></div>
+      <div class="table-wrap" style="border:none;"><table class="ar-table" style="min-width:0;">
+        <thead><tr><th>Locação</th><th class="num">Receita</th><th class="num">Recebido</th><th class="num">Saldo</th><th class="num">Vencimento</th><th>Situação</th></tr></thead>
+        <tbody>${linhas.map(x=>`<tr ${x.chave?`class="ar-row" data-ar="${safeText(x.chave)}"`:''}>
+          <td><b>${safeText(x.r.hospede)}</b><small class="res-casa">${x.r.id} · ${safeText(x.r.imovel||'Casa Cinza')}</small></td>
+          <td class="num">${fmtMoney(x.c.grossRevenue)}</td><td class="num">${fmtMoney(Number(x.r.recebido||0))}</td>
+          <td class="num" style="color:var(--gold)"><b>${fmtMoney(x.c.balance)}</b></td>
+          <td class="num">${x.prox?`${fmtDate(x.prox.vencimento)}<small class="res-casa">${fmtMoney(arAberto(x.prox))} · parcela ${x.prox.n}/${x.prox.de}</small>`:'—'}</td>
+          <td>${sitHTML(x)}</td></tr>`).join('')}</tbody>
+        <tfoot><tr><td>Total</td><td class="num">${fmtMoney(linhas.reduce((t,x)=>t+x.c.grossRevenue,0))}</td><td class="num">${fmtMoney(linhas.reduce((t,x)=>t+Number(x.r.recebido||0),0))}</td><td class="num">${fmtMoney(total)}</td><td></td><td></td></tr></tfoot>
+      </table></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>Fluxo de caixa mês a mês</h3><span class="hint">Recebido no mês do pagamento · em aberto no mês do vencimento</span></div>
+      <div class="chart-box" style="height:240px;"><canvas id="arChart"></canvas></div>
+      <div class="table-wrap" style="border:none;margin-top:8px;"><table class="ar-table" style="min-width:0;">
+        <thead><tr><th>Mês</th><th class="num">Recebido</th><th class="num">Atrasado</th><th class="num">A vencer</th></tr></thead>
+        <tbody>${mk.map(k=>{ const v=meses.get(k); return `<tr><td>${arMesLabel(k)}</td><td class="num" ${v.rec?'style="color:var(--teal)"':''}>${v.rec?fmtMoney(v.rec):'—'}</td><td class="num" ${v.atr?'style="color:var(--coral)"':''}>${v.atr?fmtMoney(v.atr):'—'}</td><td class="num" ${v.ven?'style="color:var(--gold)"':''}>${v.ven?fmtMoney(v.ven):'—'}</td></tr>`; }).join('')}</tbody>
+        <tfoot><tr><td>Total</td><td class="num">${fmtMoney(tot.rec)}</td><td class="num">${fmtMoney(tot.atr)}</td><td class="num">${fmtMoney(tot.ven)}</td></tr></tfoot>
+      </table></div>
+      ${semCrono>0.004?`<p class="ref-notes">Fora do fluxo: ${fmtMoney(semCrono)} de locações sem parcela em aberto na aba PGTOS (sem vencimento definido).</p>`:''}
+    </div>
+  </div>`;
+  root.querySelectorAll('.ar-row').forEach(el=>el.addEventListener('click',()=>openArParcelas(el.dataset.ar)));
+  if(ensureChartSupport() && mk.length){
+    const o=chartOpts({stacked:true});
+    new Chart(document.getElementById('arChart'),{type:'bar',data:{labels:mk.map(arMesLabel),datasets:[
+      {label:'Recebido',data:mk.map(k=>meses.get(k).rec),backgroundColor:cssv('--teal'),borderRadius:4,maxBarThickness:34},
+      {label:'Atrasado',data:mk.map(k=>meses.get(k).atr),backgroundColor:cssv('--coral'),borderRadius:4,maxBarThickness:34},
+      {label:'A vencer',data:mk.map(k=>meses.get(k).ven),backgroundColor:cssv('--gold'),borderRadius:4,maxBarThickness:34}]},options:o});
+  }
+}
+function openArParcelas(chave){
+  const hoje=toKey(new Date());
+  const l=(arContratos().get(chave)||[]).slice().sort((a,b)=>a.n-b.n);
+  if(!l.length) return;
+  const sit=p=>arAberto(p)<=0.004?'<span class="pill pill-teal"><i class="pill-dot"></i>Pago</span>':p.vencimento<hoje?'<span class="pill pill-coral"><i class="pill-dot"></i>Atrasado</span>':'<span class="pill pill-gold"><i class="pill-dot"></i>A vencer</span>';
+  const totPrev=l.reduce((t,p)=>t+p.previsto,0), totPago=l.reduce((t,p)=>t+p.pago,0);
+  openModal(`
+    <div class="modal-head"><h2>${safeText(l[0].hospede)} · ${safeText(chave)}</h2><button class="icon-btn" id="mClose" aria-label="Fechar">${icon('x',16)}</button></div>
+    <div class="modal-body">
+      <div class="form-msg show" style="margin-bottom:14px;">Contrato de ${fmtMoney(l[0].total)} · pago ${fmtMoney(totPago)} · em aberto ${fmtMoney(l.reduce((t,p)=>t+arAberto(p),0))}</div>
+      <div class="table-wrap"><table style="min-width:0;">
+        <thead><tr><th>Parcela</th><th class="num">Vencimento</th><th class="num">Previsto</th><th class="num">Pago</th><th class="num ref-hide-sm">Pago em</th><th>Situação</th></tr></thead>
+        <tbody>${l.map(p=>`<tr><td>${p.n} de ${p.de}</td><td class="num">${fmtDate(p.vencimento)}</td><td class="num">${fmtMoney(p.previsto)}</td><td class="num">${p.pago?fmtMoney(p.pago):'—'}</td><td class="num ref-hide-sm">${p.dataPgto?fmtDate(p.dataPgto):'—'}</td><td>${sit(p)}</td></tr>`).join('')}</tbody>
+        <tfoot><tr><th>Total</th><th></th><th class="num">${fmtMoney(totPrev)}</th><th class="num">${fmtMoney(totPago)}</th><th class="ref-hide-sm"></th><th></th></tr></tfoot>
+      </table></div>
+      <p class="ref-notes">Parcelas e pagamentos vêm da aba PGTOS da planilha.</p>
+    </div>`);
+  document.getElementById('mClose').addEventListener('click',closeModal);
+}
+
+/* ================================================================
    VIEW: RELATÓRIOS
    ================================================================ */
 function viewRelatorios(){
@@ -2045,12 +2204,12 @@ function render(){
   syncSidebar();
   document.getElementById('topbar').classList.toggle('agenda-view',state.view==='agenda');
   const periodFilter=document.querySelector('.period-filter');
-  if(periodFilter) periodFilter.style.display=(state.view==='agenda'||state.view==='diarias')?'none':'';
+  if(periodFilter) periodFilter.style.display=(state.view==='agenda'||state.view==='diarias'||state.view==='areceber')?'none':'';
   syncPeriodSelects();
   syncPropertySelect();
   syncChannelSelect();
   updateThemeIcon();
-  const map = {dashboard:viewDashboard, agenda:viewAgenda, diarias:viewDiarias, reservas:viewReservas, pessoas:viewPessoas, despesas:viewDespesas, relatorios:viewRelatorios, config:viewConfig};
+  const map = {dashboard:viewDashboard, agenda:viewAgenda, diarias:viewDiarias, areceber:viewAReceber, reservas:viewReservas, pessoas:viewPessoas, despesas:viewDespesas, relatorios:viewRelatorios, config:viewConfig};
   (map[state.view]||viewDashboard)();
 }
 
