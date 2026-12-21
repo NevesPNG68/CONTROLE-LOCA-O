@@ -274,9 +274,10 @@ td.num, th.num{font-family:var(--font-mono); text-align:right;}
 tfoot th{padding:12px 14px; border-top:1px solid var(--border); color:var(--text-1); white-space:nowrap; font-weight:700;}
 tfoot th:first-child{text-align:left; font-family:var(--font-display);}
 .report-summary-table{table-layout:fixed;}
-.report-summary-table th,.report-summary-table td{padding-left:14px;padding-right:14px;}
-.report-summary-table tfoot td{padding:12px 14px;border-top:1px solid var(--border);font-family:var(--font-mono);font-weight:700;text-align:right;white-space:nowrap;}
+.report-summary-table th,.report-summary-table td{padding-left:10px;padding-right:10px;}
+.report-summary-table tfoot td{padding:12px 10px;border-top:1px solid var(--border);font-family:var(--font-mono);font-weight:700;text-align:right;white-space:nowrap;}
 .report-summary-table tfoot td:first-child{font-family:var(--font-display);text-align:left;}
+@media(max-width:1440px){.report-left-stack,.report-summary-card{grid-column:1 / -1;}}
 .row-actions{display:flex; gap:6px;}
 .empty-state{padding:50px 20px; text-align:center; color:var(--text-3);}
 .empty-state svg{width:38px; height:38px; margin-bottom:10px; opacity:.6;}
@@ -457,7 +458,7 @@ legend{font-size:11.5px; font-weight:700; color:var(--teal); padding:0 6px; text
   .cal-summary-bar{grid-template-columns:repeat(2,minmax(0,1fr));}
   .cal-grid{gap:4px;}
   .cal-cell{min-height:88px; padding:6px; gap:3px;}
-  .report-summary-table{min-width:640px !important;table-layout:auto;}
+  .report-summary-table{min-width:720px !important;table-layout:auto;}
   .people-chart-grid .card-head{flex-wrap:wrap;}
   .people-chart-grid .card-head .hint{text-align:left;}
   .report-summary-table th,.report-summary-table td{padding-left:10px;padding-right:10px;}
@@ -567,6 +568,9 @@ legend{font-size:11.5px; font-weight:700; color:var(--teal); padding:0 6px; text
 .ref-cell b{font-family:var(--font-mono); font-size:14px; font-weight:700;}
 .ref-cell span{font-size:10.5px; color:var(--text-2);}
 .ref-empty{border:1px dashed var(--border); color:var(--text-3);}
+.ref-cell[data-ref]{cursor:pointer;}
+@media(max-width:560px){.ref-hide-sm{display:none;}}
+.ref-cell[data-ref]:hover,.ref-cell[data-ref]:focus-visible{outline:2px solid var(--teal); outline-offset:1px;}
 .ref-legend{display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:11.5px; color:var(--text-3); margin-top:14px;}
 .ref-scale{width:64px; height:10px; border-radius:3px; background:linear-gradient(90deg,color-mix(in srgb,var(--teal) 12%,transparent),color-mix(in srgb,var(--teal) 58%,transparent));}
 .ref-notes{font-size:11.5px; color:var(--text-3); line-height:1.6; margin-top:10px;}
@@ -971,7 +975,7 @@ function conflictNightSet(excludeId, property=state.property){
 function computeMonthStats(year,month,matches=channelMatches){
   const dias = daysInMonth(year,month) * (state.property ? 1 : IMOVEL_LIST.length);
   let alugadasSet = new Set(), comerciaisSet = new Set(), cortesiaSet = new Set(), tentativeSet = new Set(), reservasSet = new Set();
-  let receitaConf=0, receitaProj=0, custosConf=0, custosProj=0, custosCortesiaConf=0;
+  let receitaConf=0, receitaProj=0, custosConf=0, custosProj=0, custosCortesiaConf=0, noitesPagas=0;
   state.reservas.forEach(r=>{
     if(!blocking(r)) return;
     if(!matches(r)) return;
@@ -983,7 +987,7 @@ function computeMonthStats(year,month,matches=channelMatches){
     const costShare = c.nights>0? c.directCosts*(n/c.nights):0;
     nightsOf(r).forEach(k=>{ const d=parseISO(k); if(d.getFullYear()===year&&d.getMonth()===month){ const occupancyKey=state.property?k:`${r.imovel||'Casa Cinza'}|${k}`; alugadasSet.add(occupancyKey); (isCourtesy(r)?cortesiaSet:comerciaisSet).add(occupancyKey); if(!confirmedSt(r)) tentativeSet.add(occupancyKey); } });
     if(isCourtesy(r)){ if(confirmedSt(r)) custosCortesiaConf+=costShare; }
-    else { if(confirmedSt(r)){ receitaConf+=revShare; custosConf+=costShare; } receitaProj+=revShare; custosProj+=costShare; }
+    else { noitesPagas+=n; if(confirmedSt(r)){ receitaConf+=revShare; custosConf+=costShare; } receitaProj+=revShare; custosProj+=costShare; }
   });
   const despesasGerais = state.despesas.filter(e=>{
     if(e.reservaId) return false; // linked ones already counted inside directCosts
@@ -994,7 +998,7 @@ function computeMonthStats(year,month,matches=channelMatches){
   const ocupacao = dias>0? alugadas/dias:0;
   const lucroConf = receitaConf - custosConf - despesasGerais;
   const lucroProj = receitaProj - custosProj - despesasGerais;
-  return {dias,alugadas,cortesia,ocupadas,diarias:alugadas,reservas:reservasSet.size,disponiveis,ocupacao,ocupacaoFisica:dias>0?ocupadas/dias:0,receitaConf,receitaProj,custosConf,custosProj,custosCortesiaConf,despesasGerais,lucroConf,lucroProj,
+  return {dias,alugadas,noitesPagas,cortesia,ocupadas,diarias:alugadas,reservas:reservasSet.size,disponiveis,ocupacao,ocupacaoFisica:dias>0?ocupadas/dias:0,receitaConf,receitaProj,custosConf,custosProj,custosCortesiaConf,despesasGerais,lucroConf,lucroProj,
     margemConf: receitaConf>0?lucroConf/receitaConf:0, tentativeNights:tentativeSet.size};
 }
 function monthKey(year,month){ return `${year}-${pad(month+1)}`; }
@@ -1020,7 +1024,7 @@ function computePeriodStats(matches=channelMatches){
   const months = period.map(item=>item.stats);
   const dias = months.reduce((total,item)=>total+item.dias,0);
   const sum = (k)=>months.reduce((s,m)=>s+m[k],0);
-  const alugadas = sum('alugadas'), cortesia=sum('cortesia'), ocupadas=sum('ocupadas');
+  const alugadas = sum('alugadas'), noitesPagas = sum('noitesPagas'), cortesia=sum('cortesia'), ocupadas=sum('ocupadas');
   const receitaConf = sum('receitaConf'), receitaProj=sum('receitaProj');
   const custosConf = sum('custosConf'), custosProj=sum('custosProj');
   const despesasGerais = sum('despesasGerais');
@@ -1036,7 +1040,7 @@ function computePeriodStats(matches=channelMatches){
   const losMedio = reservasComerciais.length? reservasComerciais.reduce((s,r)=>s+diffNights(r.checkin,r.checkout),0)/reservasComerciais.length:0;
   const ticketMedio = reservasConfPeriodo.length? receitaConf/reservasConfPeriodo.length:0;
   const saldoReceber = reservasPeriodo.reduce((s,r)=>s+computeR(r).balance,0);
-  return {period,months,dias,alugadas,cortesia,ocupadas,disponiveis,ocupacao,ocupacaoFisica:dias>0?ocupadas/dias:0,receitaConf,receitaProj,custosConf,custosProj,despesasGerais,
+  return {period,months,dias,alugadas,noitesPagas,cortesia,ocupadas,disponiveis,ocupacao,ocupacaoFisica:dias>0?ocupadas/dias:0,receitaConf,receitaProj,custosConf,custosProj,despesasGerais,
     lucroConf,lucroProj,margemConf:receitaConf>0?lucroConf/receitaConf:0,adr,revpar,losMedio,ticketMedio,saldoReceber,
     numReservas:reservasPeriodo.length,numReservasComerciais:reservasComerciais.length,diarias:alugadas};
 }
@@ -1620,23 +1624,53 @@ function confirmDelete(kind,id){
    meses são rateadas noite a noite. Janela: N meses antes e depois de hoje.
    ================================================================ */
 const REF_TIPOS = [
-  {id:'comum',   label:'Dia comum'},
-  {id:'feriado', label:'Feriado'},
-  {id:'ferias',  label:'Férias'},
-  {id:'natal',   label:'Natal / Réveillon'},
+  {id:'comum',     label:'Dia comum'},
+  {id:'feriado',   label:'Feriado'},
+  {id:'natal',     label:'Natal'},
+  {id:'reveillon', label:'Réveillon'},
 ];
-function refTipoDe(periodo){
-  const t=String(periodo??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
-  if(/natal|reveillon/.test(t)) return 'natal';
-  if(/ferias|temporada/.test(t)) return 'ferias';
-  if(/feriado|carnaval|pascoa|prolongado|evento/.test(t)) return 'feriado';
-  if(t==='normal') return 'comum';
-  return null;
+const refTried = new Set();   // anos cuja consulta ao calendário já foi tentada
+function refYearsNeeded(){
+  const ys=new Set();
+  state.reservas.forEach(r=>{ if(!blocking(r)) return; nightsOf(r).forEach(k=>{ const y=+k.slice(0,4), m=+k.slice(5,7); ys.add(y); if(m===12) ys.add(y+1); if(m===1) ys.add(y-1); }); });
+  return [...ys].sort((x,y)=>x-y);
+}
+// Plano B (calendário fora do ar): feriados nacionais calculados localmente.
+function easterDate(y){
+  const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),mo=Math.floor((h+l-7*m+114)/31),da=((h+l-7*m+114)%31)+1;
+  return new Date(y,mo-1,da);
+}
+function localHolidaysBR(y){
+  const fixos=[['01-01','Confraternização Universal'],['04-21','Tiradentes'],['05-01','Dia do Trabalho'],['09-07','Independência do Brasil'],['10-12','Nossa Senhora Aparecida'],['11-02','Finados'],['11-15','Proclamação da República'],['11-20','Consciência Negra'],['12-25','Natal']].map(([md,name])=>({date:`${y}-${md}`,name}));
+  const e=easterDate(y);
+  const mov=[[-47,'Carnaval'],[-2,'Sexta-feira Santa'],[0,'Páscoa'],[60,'Corpus Christi']].map(([o,name])=>({date:toKey(addDays(e,o)),name}));
+  return [...fixos,...mov].sort((p,q)=>p.date.localeCompare(q.date));
+}
+// Noites de feriado: o feriado e as noites que o antecedem; em feriado de segunda ou terça entra o fim de semana, em quinta ou sexta entra a "emenda".
+function refHolidayNights(years){
+  const map=new Map(); let local=false; const fontes=new Set();
+  years.forEach(y=>{
+    const entry=holidayRuntime.cache.get(y);
+    let items=entry?.items;
+    if(!items||!items.length){ items=localHolidaysBR(y); local=true; } else if(entry.source) fontes.add(entry.source);
+    items.forEach(h=>{
+      const H=parseISO(h.date); if(!H) return;
+      const wd=H.getDay(); let from=-1, to=0;
+      if(wd===1||wd===2) from=-3; else if(wd===4||wd===5) to=1;
+      for(let o=from;o<=to;o++){ const k=toKey(addDays(H,o)); if(!map.has(k)) map.set(k,h.name); }
+    });
+  });
+  return {map,local,fontes:[...fontes]};
+}
+function refTipoNoite(k,hmap){
+  const md=k.slice(5);
+  if(md==='12-24'||md==='12-25') return 'natal';
+  if(md==='12-30'||md==='12-31'||md==='01-01') return 'reveillon';
+  return hmap.has(k)?'feriado':'comum';
 }
 function refMonthLabel(idx){ return `${MESES_ABR[idx%12]}/${String(Math.floor(idx/12)).slice(-2)}`; }
-function computeRefData(){
+function computeRefData(hmap){
   const cells=new Map();        // "idx|tipo" -> {noites,receita,reservas:Set,min,max}
-  const semTipo=new Map();      // idx -> noites pagas sem tipo reconhecido
   const comReserva=new Set();   // idx com qualquer noite bloqueada (todos os canais, inclui cortesias)
   let first=null;
   state.reservas.forEach(r=>{
@@ -1647,30 +1681,39 @@ function computeRefData(){
     if(a){ const i=a.getFullYear()*12+a.getMonth(); if(first===null||i<first) first=i; }
     const valor=Number(r.valorDiaria||0);
     if(!channelMatches(r) || isCourtesy(r) || valor<=0) return;
-    const tipo=refTipoDe(r.periodo);
     noites.forEach(k=>{
       const d=parseISO(k), idx=d.getFullYear()*12+d.getMonth();
-      if(!tipo){ semTipo.set(idx,(semTipo.get(idx)||0)+1); return; }
+      const tipo=refTipoNoite(k,hmap);
       const key=idx+'|'+tipo;
-      const c=cells.get(key)||{noites:0,receita:0,reservas:new Set(),min:Infinity,max:-Infinity};
+      const c=cells.get(key)||{noites:0,receita:0,reservas:new Set(),itens:new Map(),min:Infinity,max:-Infinity};
       c.noites++; c.receita+=valor; c.reservas.add(r.id); c.min=Math.min(c.min,valor); c.max=Math.max(c.max,valor);
+      const it=c.itens.get(r.id)||{id:r.id,hospede:r.hospede,imovel:r.imovel,canal:r.canal,checkin:r.checkin,checkout:r.checkout,valor,noites:0,motivos:new Set()};
+      it.noites++; if(tipo==='feriado'&&hmap.has(k)) it.motivos.add(hmap.get(k)); c.itens.set(r.id,it);
       cells.set(key,c);
     });
   });
-  return {cells,semTipo,comReserva,first};
+  return {cells,comReserva,first};
 }
 function fmtRefValue(v){ return Math.round(v).toLocaleString('pt-BR'); }
-function refCellHTML(c,min,max){
+function refCellHTML(c,min,max,detailKey){
   if(!c) return '<div class="ref-cell ref-empty" role="cell" aria-label="Sem dado">—</div>';
   const avg=c.receita/c.noites;
   const p=max>min ? Math.round(12+(avg-min)/(max-min)*46) : 30;
   const faixa=c.min===c.max ? `R$ ${fmtRefValue(c.min)}` : `R$ ${fmtRefValue(c.min)} a R$ ${fmtRefValue(c.max)}`;
   const title=`${c.reservas.size} reserva(s) · ${faixa} por diária`;
-  return `<div class="ref-cell" role="cell" style="background:color-mix(in srgb,var(--teal) ${p}%,transparent)" title="${title}"><b>${fmtRefValue(avg)}</b><span>${c.noites} ${c.noites===1?'noite':'noites'}</span></div>`;
+  return `<div class="ref-cell" role="cell" ${detailKey?`data-ref="${detailKey}" tabindex="0" aria-label="Ver as diárias que formaram a média de ${fmtRefValue(avg)}"`:''} style="background:color-mix(in srgb,var(--teal) ${p}%,transparent)" title="${title}"><b>${fmtRefValue(avg)}</b><span>${c.noites} ${c.noites===1?'noite':'noites'}</span></div>`;
 }
 function viewDiarias(){
   const root=document.getElementById('view-root');
-  const data=computeRefData();
+  const anos=refYearsNeeded();
+  const pend=anos.filter(y=>!holidayRuntime.cache.has(y)&&!refTried.has(y));
+  if(pend.length){
+    root.innerHTML=`<div class="card"><div class="empty-state">${icon('tag',24)}<b>Consultando o calendário de feriados…</b>BrasilAPI · ${pend.join(', ')}</div></div>`;
+    Promise.all(pend.map(y=>ensureHolidaysForYear(y).catch(()=>[]))).then(()=>{ pend.forEach(y=>refTried.add(y)); if(state.view==='diarias') render(); });
+    return;
+  }
+  const hol=refHolidayNights(anos);
+  const data=computeRefData(hol.map);
   if(data.first===null){
     root.innerHTML=`<div class="card"><div class="empty-state">${icon('tag',24)}<b>Sem reservas cadastradas</b>A tabela aparece quando houver reservas na planilha.</div></div>`;
     return;
@@ -1685,21 +1728,33 @@ function viewDiarias(){
   const min=avgs.length?Math.min(...avgs):0, max=avgs.length?Math.max(...avgs):0;
 
   const header=`<div class="ref-grid" role="row"><div class="ref-head first" role="columnheader">Mês</div>${REF_TIPOS.map(t=>`<div class="ref-head" role="columnheader">${t.label}</div>`).join('')}</div>`;
-  let rows='', semTipoJanela=0;
-  const totais=Object.fromEntries(REF_TIPOS.map(t=>[t.id,{noites:0,receita:0,reservas:new Set(),min:Infinity,max:-Infinity}]));
+  let rows='';
+  refDetail={};
+  const totais=Object.fromEntries(REF_TIPOS.map(t=>[t.id,{noites:0,receita:0,reservas:new Set(),itens:[],min:Infinity,max:-Infinity}]));
   for(let idx=start;idx<=end;idx++){
     const has=data.comReserva.has(idx);
     const sub = idx===cur ? 'hoje · em curso' : idx<cur ? (has?'realizado':'sem reservas') : (has?'com reservas':'livre');
-    semTipoJanela+=data.semTipo.get(idx)||0;
     rows+=`<div class="ref-grid" role="row"><div class="ref-month ${idx===cur?'now':''}" role="rowheader"><b>${refMonthLabel(idx)}</b><span>${sub}</span></div>`+
       REF_TIPOS.map(t=>{
         const c=data.cells.get(idx+'|'+t.id);
-        if(c){ const tt=totais[t.id]; tt.noites+=c.noites; tt.receita+=c.receita; c.reservas.forEach(id=>tt.reservas.add(id)); tt.min=Math.min(tt.min,c.min); tt.max=Math.max(tt.max,c.max); }
-        return refCellHTML(c,min,max);
+        let key=null;
+        if(c){
+          const tt=totais[t.id]; tt.noites+=c.noites; tt.receita+=c.receita; c.reservas.forEach(id=>tt.reservas.add(id)); tt.min=Math.min(tt.min,c.min); tt.max=Math.max(tt.max,c.max);
+          const mes=refMonthLabel(idx), linhas=[...c.itens.values()].map(it=>({...it,mes,motivos:[...it.motivos]}));
+          tt.itens.push(...linhas);
+          key=idx+'|'+t.id;
+          refDetail[key]={titulo:`${mes} · ${t.label}`,noites:c.noites,receita:c.receita,linhas,comMes:false};
+        }
+        return refCellHTML(c,min,max,key);
       }).join('')+`</div>`;
   }
   const foot=`<div class="ref-grid" role="row"><div class="ref-month" role="rowheader"><b>Média</b><span>${refMonthLabel(start)}–${refMonthLabel(end)}</span></div>`+
-    REF_TIPOS.map(t=>refCellHTML(totais[t.id].noites?totais[t.id]:null,min,max)).join('')+`</div>`;
+    REF_TIPOS.map(t=>{
+      const tt=totais[t.id]; if(!tt.noites) return refCellHTML(null,min,max);
+      const key='media|'+t.id;
+      refDetail[key]={titulo:`Média ${refMonthLabel(start)}–${refMonthLabel(end)} · ${t.label}`,noites:tt.noites,receita:tt.receita,linhas:tt.itens,comMes:true};
+      return refCellHTML(tt,min,max,key);
+    }).join('')+`</div>`;
 
   const options=Array.from({length:10},(_,i)=>i+3).map(v=>`<option value="${v}" ${v===n?'selected':''}>${v} meses</option>`).join('');
   root.innerHTML=`
@@ -1709,10 +1764,32 @@ function viewDiarias(){
       <div class="ref-toolbar"><label for="refMonths">Janela</label><select class="select" id="refMonths" aria-label="Meses antes e depois de hoje">${options}</select><label>antes e depois de hoje</label></div>
     </div>
     <div role="table" aria-label="Diária média paga por mês e tipo de período">${header}${rows}${foot}</div>
-    <div class="ref-legend"><span>Cor mais forte = diária maior</span><span class="ref-scale" aria-hidden="true"></span><span>· Traço = sem dado no período · Passe o mouse (ou toque) para ver a faixa e o nº de reservas</span></div>
-    <p class="ref-notes">Considera só noites pagas (cortesias ficam fora) de reservas Confirmadas, Concluídas e Pré-reservas; o valor é a média ponderada pelas noites. O tipo vem do campo “Período / motivo”: Dia comum = Normal; Feriado = Feriado, Carnaval, Páscoa, Final de semana prolongado e Evento local; Férias = Férias e Temporada de verão; Natal / Réveillon = Natal, Réveillon e Natal / Réveillon. Reservas que atravessam meses são divididas noite a noite.${semTipoJanela>0?` <b>${semTipoJanela} noite(s) paga(s) sem tipo definido (“Outro” ou vazio) ficaram fora da tabela.</b>`:''}</p>
+    <div class="ref-legend"><span>Cor mais forte = diária maior</span><span class="ref-scale" aria-hidden="true"></span><span>· Traço = sem dado no período · Clique (ou toque) numa célula para ver as diárias que formaram a média</span></div>
+    <p class="ref-notes">Considera só noites pagas (cortesias ficam fora) de reservas Confirmadas, Concluídas e Pré-reservas; o valor é a média ponderada pelas noites. O tipo é definido noite a noite pelo calendário oficial (${hol.local?'cálculo local dos feriados nacionais, pois a consulta online falhou':(hol.fontes.join(' / ')||'BrasilAPI')}), não pelo campo “Período / motivo”: Natal = noites de 24 e 25/12; Réveillon = noites de 30/12, 31/12 e 01/01; Feriado = noite do feriado nacional e a anterior, mais o fim de semana quando cai na segunda ou terça e a emenda quando cai na quinta ou sexta; Dia comum = demais noites.</p>
   </div>`;
   document.getElementById('refMonths').addEventListener('change',e=>{ state.refMonths=Number(e.target.value); render(); });
+  root.querySelectorAll('.ref-cell[data-ref]').forEach(el=>{
+    el.addEventListener('click',()=>openRefDetail(el.dataset.ref));
+    el.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); openRefDetail(el.dataset.ref); } });
+  });
+}
+let refDetail={};
+function openRefDetail(key){
+  const d=refDetail[key]; if(!d) return;
+  const linhas=[...d.linhas].sort((a,b)=>String(a.checkin).localeCompare(String(b.checkin)));
+  const avg=d.noites>0 ? d.receita/d.noites : 0;
+  openModal(`
+    <div class="modal-head"><h2>${d.titulo}</h2><button class="icon-btn" id="mClose" aria-label="Fechar">${icon('x',16)}</button></div>
+    <div class="modal-body">
+      <div class="form-msg show" style="margin-bottom:14px;">Média de <b>${fmtMoney(avg)}</b> = ${fmtMoney(d.receita)} ÷ ${d.noites} ${d.noites===1?'noite':'noites'}</div>
+      <div class="table-wrap"><table style="min-width:0;">
+        <thead><tr><th>Reserva</th><th class="num">Noites</th><th class="num">Diária</th><th class="num ref-hide-sm">Total</th></tr></thead>
+        <tbody>${linhas.map(l=>`<tr><td style="white-space:normal;"><b>${safeText(l.hospede)}</b>${d.comMes?` <span class="hint">(${l.mes})</span>`:''}<br><span class="hint">${l.id} · ${fmtDate(l.checkin)} → ${fmtDate(l.checkout)}<br>${safeText(l.imovel||'')} · ${safeText(l.canal||'')}${(l.motivos&&l.motivos.length)?`<br>Feriado: ${l.motivos.map(safeText).join(', ')}`:''}</span></td><td class="num">${l.noites}</td><td class="num">${fmtMoney(l.valor)}</td><td class="num ref-hide-sm">${fmtMoney(l.noites*l.valor)}</td></tr>`).join('')}</tbody>
+        <tfoot><tr><th>Total / média</th><th class="num">${d.noites}</th><th class="num">${fmtMoney(avg)}</th><th class="num ref-hide-sm">${fmtMoney(d.receita)}</th></tr></tfoot>
+      </table></div>
+      <p class="ref-notes">Nas reservas que atravessam meses, só as noites do mês clicado entram na conta. Datas mostram a reserva inteira.</p>
+    </div>`);
+  document.getElementById('mClose').addEventListener('click',closeModal);
 }
 
 /* ================================================================
@@ -1733,14 +1810,15 @@ function viewRelatorios(){
     <div class="report-left-stack"><div class="card report-channel-card"><div class="card-head"><h3>Resumo por canal</h3><span class="hint">${rangeLabel}</span></div>
       ${reportChannels.length? `<div class="report-channel-summary">${reportChannels.map(([channel,data])=>`<div class="report-channel-row"><div><b>${channel}</b><span>${data.count} reserva(s) · ${data.diarias} diária(s)</span></div><div class="value">${fmtMoney(data.receita)}<span>${ys.receitaConf>0?fmtPct(data.receita/ys.receitaConf):'0,0%'} da receita</span></div></div>`).join('')}</div>` : `<div class="empty-state" style="padding:28px 0;">${icon('chart',24)}<b>Sem reservas no período</b></div>`}
     </div><div class="card report-investment-card"><div class="report-investment-head"><span class="report-investment-emoji" aria-hidden="true">💰</span><div><b>Investimentos no período</b><span>Acompanhamento informativo · não afeta cálculos</span></div><strong class="report-investment-total">${fmtMoney(investmentTotal)}</strong></div><div class="report-investment-list">${investments.length?investments.map(item=>`<span class="report-investment-item"><b>${item.id}</b> · ${fmtMoney(item.valor)}</span>`).join(''):'<span class="hint">Nenhum investimento no período.</span>'}</div></div></div>
-    <div class="card">
+    <div class="card report-summary-card">
       <div class="card-head"><h3>Resumo por mês</h3></div>
       <div class="summary-metrics"><div class="summary-metric"><span>Total de reservas</span><b>${ys.numReservas}</b></div><div class="summary-metric"><span>Total de diárias</span><b>${state.channel==='Cortesia'?ys.cortesia:ys.alugadas}</b></div></div>
       <div class="table-wrap" style="border:none;">
         <table class="report-summary-table" style="min-width:0;">
-          <thead><tr><th>Mês</th><th class="num">Reservas</th><th class="num">Diárias</th><th class="num">Ocupação</th><th class="num">Receita</th><th class="num">Lucro</th></tr></thead>
-          <tbody>${ys.months.map((m,i)=>`<tr><td>${ys.period[i].label}</td><td class="num">${m.reservas}</td><td class="num">${state.channel==='Cortesia'?m.cortesia:m.alugadas}</td><td class="num">${fmtPct(m.ocupacao)}</td><td class="num">${fmtMoney(m.receitaConf)}</td><td class="num" style="color:${m.lucroConf>=0?'var(--teal)':'var(--coral)'}">${fmtMoney(m.lucroConf)}</td></tr>`).join('')}</tbody>
-          <tfoot><tr><td>Total do período</td><td>${ys.numReservas}</td><td>${state.channel==='Cortesia'?ys.cortesia:ys.alugadas}</td><td>${fmtPct(ys.ocupacao)}</td><td>${fmtMoney(ys.receitaConf)}</td><td style="color:${ys.lucroConf>=0?'var(--teal)':'var(--coral)'}">${fmtMoney(ys.lucroConf)}</td></tr></tfoot>
+          <colgroup><col style="width:10%"><col style="width:11%"><col style="width:11%"><col style="width:16%"><col style="width:14%"><col style="width:19%"><col style="width:19%"></colgroup>
+          <thead><tr><th>Mês</th><th class="num">Reservas</th><th class="num">Diárias</th><th class="num">Diária média</th><th class="num">Ocupação</th><th class="num">Receita</th><th class="num">Lucro</th></tr></thead>
+          <tbody>${ys.months.map((m,i)=>`<tr><td>${ys.period[i].label}</td><td class="num">${m.reservas}</td><td class="num">${state.channel==='Cortesia'?m.cortesia:m.alugadas}</td><td class="num">${m.noitesPagas>0?fmtMoney(m.receitaConf/m.noitesPagas):'—'}</td><td class="num">${fmtPct(m.ocupacao)}</td><td class="num">${fmtMoney(m.receitaConf)}</td><td class="num" style="color:${m.lucroConf>=0?'var(--teal)':'var(--coral)'}">${fmtMoney(m.lucroConf)}</td></tr>`).join('')}</tbody>
+          <tfoot><tr><td>Total do período</td><td>${ys.numReservas}</td><td>${state.channel==='Cortesia'?ys.cortesia:ys.alugadas}</td><td>${ys.noitesPagas>0?fmtMoney(ys.receitaConf/ys.noitesPagas):'—'}</td><td>${fmtPct(ys.ocupacao)}</td><td>${fmtMoney(ys.receitaConf)}</td><td style="color:${ys.lucroConf>=0?'var(--teal)':'var(--coral)'}">${fmtMoney(ys.lucroConf)}</td></tr></tfoot>
         </table>
       </div>
     </div>
