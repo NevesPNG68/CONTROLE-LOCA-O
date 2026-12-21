@@ -1860,20 +1860,23 @@ function viewAReceber(){
     const c=computeR(r);
     const chave=[...contratos.keys()].find(k=>contratos.get(k)[0].ids.includes(r.id));
     const abertas=chave?contratos.get(chave).filter(p=>arAberto(p)>0.004).sort((a,b)=>a.vencimento.localeCompare(b.vencimento)):[];
-    let situacao, ordem, prox=null;
-    if(!chave){ situacao='sem'; ordem=3; }
-    else if(!abertas.length){ situacao='semparcela'; ordem=2; }
+    let situacao, ordem, prox=null, entrada=false;
+    if(!abertas.length){ // sem parcela em aberto na PGTOS: o saldo vence na data de entrada
+      entrada=true; prox={vencimento:r.checkin};
+      if(r.checkin<hoje){ situacao='atrasado'; ordem=0; } else { situacao='avencer'; ordem=1; }
+    }
     else { prox=abertas[0]; const atrasada=abertas.find(p=>p.vencimento<hoje); if(atrasada){ situacao='atrasado'; ordem=0; prox=atrasada; } else { situacao='avencer'; ordem=1; } }
-    return {r,c,chave,prox,situacao,ordem};
+    return {r,c,chave,prox,situacao,ordem,entrada};
   }).sort((a,b)=>a.ordem-b.ordem || String(a.prox?.vencimento||a.r.checkin).localeCompare(String(b.prox?.vencimento||b.r.checkin)));
 
   // Parcelas dos contratos que envolvem as locações visíveis
   const parcelas=[]; contratos.forEach(l=>{ if(l[0].ids.some(id=>idsVisiveis.has(id))) parcelas.push(...l); });
   const em30=toKey(addDays(parseISO(hoje),30));
   const total=linhas.reduce((t,x)=>t+x.c.balance,0);
-  const atrasado=parcelas.filter(p=>p.vencimento<hoje).reduce((t,p)=>t+arAberto(p),0);
-  const prox30=parcelas.filter(p=>p.vencimento>=hoje&&p.vencimento<=em30).reduce((t,p)=>t+arAberto(p),0);
-  const semCrono=linhas.filter(x=>x.situacao==='sem'||x.situacao==='semparcela').reduce((t,x)=>t+x.c.balance,0);
+  const naEntrada=linhas.filter(x=>x.entrada);   // pagamento previsto na data de entrada
+  const atrasado=parcelas.filter(p=>p.vencimento<hoje).reduce((t,p)=>t+arAberto(p),0)+naEntrada.filter(x=>x.prox.vencimento<hoje).reduce((t,x)=>t+x.c.balance,0);
+  const prox30=parcelas.filter(p=>p.vencimento>=hoje&&p.vencimento<=em30).reduce((t,p)=>t+arAberto(p),0)+naEntrada.filter(x=>x.prox.vencimento>=hoje&&x.prox.vencimento<=em30).reduce((t,x)=>t+x.c.balance,0);
+  const semCrono=naEntrada.reduce((t,x)=>t+x.c.balance,0);
 
   // Fluxo mensal: recebido no mês do pagamento; em aberto no mês do vencimento
   const meses=new Map(); const mes=k=>{ const key=k.slice(0,7); if(!meses.has(key)) meses.set(key,{rec:0,atr:0,ven:0}); return meses.get(key); };
@@ -1881,6 +1884,7 @@ function viewAReceber(){
     if(p.pago>0) mes(p.dataPgto||p.vencimento).rec+=p.pago;
     const ab=arAberto(p); if(ab>0.004){ if(p.vencimento<hoje) mes(p.vencimento).atr+=ab; else mes(p.vencimento).ven+=ab; }
   });
+  naEntrada.forEach(x=>{ if(x.prox.vencimento<hoje) mes(x.prox.vencimento).atr+=x.c.balance; else mes(x.prox.vencimento).ven+=x.c.balance; });
   const chaves=[...meses.keys()].sort();
   if(chaves.length){ // preenche meses sem movimento entre o primeiro e o último
     let [y,m]=chaves[0].split('-').map(Number); const [yf,mf]=chaves[chaves.length-1].split('-').map(Number);
@@ -1896,8 +1900,7 @@ function viewAReceber(){
   const sitHTML=x=>{
     if(x.situacao==='atrasado') return `<span class="pill pill-coral"><i class="pill-dot"></i>Atrasado ${arDiasAtraso(x.prox.vencimento,hoje)} d</span>`;
     if(x.situacao==='avencer') return `<span class="pill pill-gold"><i class="pill-dot"></i>A vencer</span>`;
-    if(x.situacao==='semparcela') return `<span class="pill pill-muted"><i class="pill-dot"></i>Sem parcela em aberto</span>`;
-    return `<span class="pill pill-muted"><i class="pill-dot"></i>Sem cronograma</span>`;
+    return '';
   };
   const kpi=(t,v,d)=>`<div class="summary-metric"><div><span>${t}</span><span class="metric-detail">${d}</span></div><b>${v}</b></div>`;
   root.innerHTML=`
@@ -1905,7 +1908,7 @@ function viewAReceber(){
     ${kpi('Total a receber',fmtMoney(total),`${linhas.length} locação(ões) pendente(s)`)}
     ${kpi('Em atraso',fmtMoney(atrasado),'parcelas vencidas e não pagas')}
     ${kpi('Próximos 30 dias',fmtMoney(prox30),'parcelas a vencer')}
-    ${kpi('Sem cronograma',fmtMoney(semCrono),'saldo sem vencimento na PGTOS')}
+    ${kpi('Na data da entrada',fmtMoney(semCrono),'sem parcelas na PGTOS')}
   </div>
   <div class="two-col-equal ar-grid">
     <div class="card">
@@ -1916,7 +1919,7 @@ function viewAReceber(){
           <td><b>${safeText(x.r.hospede)}</b><small class="res-casa">${x.r.id} · ${safeText(x.r.imovel||'Casa Cinza')}</small></td>
           <td class="num">${fmtMoney(x.c.grossRevenue)}</td><td class="num">${fmtMoney(Number(x.r.recebido||0))}</td>
           <td class="num" style="color:var(--gold)"><b>${fmtMoney(x.c.balance)}</b></td>
-          <td class="num">${x.prox?`${fmtDate(x.prox.vencimento)}<small class="res-casa">${fmtMoney(arAberto(x.prox))} · parcela ${x.prox.n}/${x.prox.de}</small>`:'—'}</td>
+          <td class="num">${x.entrada?`${fmtDate(x.prox.vencimento)}<small class="res-casa">${fmtMoney(x.c.balance)} · na entrada</small>`:`${fmtDate(x.prox.vencimento)}<small class="res-casa">${fmtMoney(arAberto(x.prox))} · parcela ${x.prox.n}/${x.prox.de}</small>`}</td>
           <td>${sitHTML(x)}</td></tr>`).join('')}</tbody>
         <tfoot><tr><td>Total</td><td class="num">${fmtMoney(linhas.reduce((t,x)=>t+x.c.grossRevenue,0))}</td><td class="num">${fmtMoney(linhas.reduce((t,x)=>t+Number(x.r.recebido||0),0))}</td><td class="num">${fmtMoney(total)}</td><td></td><td></td></tr></tfoot>
       </table></div>
@@ -1929,7 +1932,7 @@ function viewAReceber(){
         <tbody>${mk.map(k=>{ const v=meses.get(k); return `<tr><td>${arMesLabel(k)}</td><td class="num" ${v.rec?'style="color:var(--teal)"':''}>${v.rec?fmtMoney(v.rec):'—'}</td><td class="num" ${v.atr?'style="color:var(--coral)"':''}>${v.atr?fmtMoney(v.atr):'—'}</td><td class="num" ${v.ven?'style="color:var(--gold)"':''}>${v.ven?fmtMoney(v.ven):'—'}</td></tr>`; }).join('')}</tbody>
         <tfoot><tr><td>Total</td><td class="num">${fmtMoney(tot.rec)}</td><td class="num">${fmtMoney(tot.atr)}</td><td class="num">${fmtMoney(tot.ven)}</td></tr></tfoot>
       </table></div>
-      ${semCrono>0.004?`<p class="ref-notes">Fora do fluxo: ${fmtMoney(semCrono)} de locações sem parcela em aberto na aba PGTOS (sem vencimento definido).</p>`:''}
+      ${semCrono>0.004?`<p class="ref-notes">Locações sem parcelas em aberto na aba PGTOS entram no fluxo na data de entrada (${fmtMoney(semCrono)}).</p>`:''}
     </div>
   </div>`;
   root.querySelectorAll('.ar-row').forEach(el=>el.addEventListener('click',()=>openArParcelas(el.dataset.ar)));
