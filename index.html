@@ -505,6 +505,33 @@ legend{font-size:11.5px; font-weight:700; color:var(--teal); padding:0 6px; text
 .source-status.error{background:var(--coral-glow); color:var(--coral);}
 .loading-state{min-height:50vh; display:flex; align-items:center; justify-content:center; text-align:center; color:var(--text-3);}
 .loading-state b{display:block; margin-bottom:6px; color:var(--text-1); font-family:var(--font-display);}
+
+/* ============ DIÁRIAS DE REFERÊNCIA ============ */
+.ref-card-head{flex-wrap:wrap; gap:10px 14px; align-items:flex-start;}
+.ref-toolbar{display:flex; align-items:center; gap:8px;}
+.ref-toolbar label{font-size:11.5px; color:var(--text-3);}
+.ref-toolbar .select{width:auto; min-width:104px;}
+.ref-grid{display:grid; grid-template-columns:minmax(84px,1.15fr) repeat(4,minmax(0,1fr)); gap:4px;}
+.ref-grid + .ref-grid{margin-top:8px; padding-top:8px; border-top:1px solid var(--border);}
+.ref-head{font-size:10.5px; font-weight:700; letter-spacing:.4px; text-transform:uppercase; color:var(--text-3); text-align:center; padding:2px 2px 6px; align-self:end;}
+.ref-head.first{text-align:left; padding-left:8px;}
+.ref-month{padding:2px 6px; display:flex; flex-direction:column; justify-content:center; border-left:2px solid transparent;}
+.ref-month b{font-family:var(--font-display); font-size:13.5px;}
+.ref-month span{font-size:11px; color:var(--text-3);}
+.ref-month.now{border-left-color:var(--coral);}
+.ref-month.now b{color:var(--coral);}
+.ref-cell{min-height:46px; border-radius:8px; display:flex; flex-direction:column; align-items:center; justify-content:center; line-height:1.25; text-align:center; padding:3px 2px;}
+.ref-cell b{font-family:var(--font-mono); font-size:14px; font-weight:700;}
+.ref-cell span{font-size:10.5px; color:var(--text-2);}
+.ref-empty{border:1px dashed var(--border); color:var(--text-3);}
+.ref-legend{display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:11.5px; color:var(--text-3); margin-top:14px;}
+.ref-scale{width:64px; height:10px; border-radius:3px; background:linear-gradient(90deg,color-mix(in srgb,var(--teal) 12%,transparent),color-mix(in srgb,var(--teal) 58%,transparent));}
+.ref-notes{font-size:11.5px; color:var(--text-3); line-height:1.6; margin-top:10px;}
+@media(max-width:560px){
+  .ref-head{font-size:9px; letter-spacing:.2px;}
+  .ref-cell b{font-size:12.5px;}
+  .ref-grid{grid-template-columns:minmax(66px,1fr) repeat(4,minmax(0,1fr));}
+}
 </style>
 </head>
 <body>
@@ -592,6 +619,7 @@ const ICONS = {
   upload:'<path d="M12 21V9m0 0 4 4m-4-4-4 4M4 3h16"/>',
   refresh:'<path d="M23 4v6h-6M1 20v-6h6"/><path d="M20.5 9A9 9 0 0 0 5 5.6L1 10m22 4-4 4.4A9 9 0 0 1 3.5 15"/>',
   users:'<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+  tag:'<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8Z"/><path d="M7.5 7.5h.01"/>',
 };
 function icon(name,size=18){return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]||''}</svg>`;}
 
@@ -655,6 +683,7 @@ let state = {
   periodStart:'2026-01',
   periodEnd:'2026-12',
   channel:'',
+  refMonths:3,
   dashboardType:'all',
   calMonth: 11, // 0-indexed; default Dezembro (matches seed reservation)
   calYear: 2026,
@@ -993,6 +1022,7 @@ const NAV = [
   {id:'dashboard', label:'Painel', icon:'dashboard', sub:'Visão geral financeira e de ocupação'},
   {id:'agenda', label:'Agenda', icon:'calendar', sub:''},
   {id:'reservas', label:'Reservas', icon:'list', sub:'Todas as locações cadastradas'},
+  {id:'diarias', label:'Diárias de referência', icon:'tag', sub:'Quanto foi cobrado por mês e tipo de período'},
   {id:'pessoas', label:'Média por Pessoas', icon:'users', sub:'Perfil dos grupos por casa e por locação'},
   {id:'despesas', label:'Despesas da casa', icon:'wallet', sub:'Custos gerais e vinculados a reservas'},
   {id:'relatorios', label:'Relatórios', icon:'chart', sub:'Tendências, canais e indicadores'},
@@ -1526,6 +1556,108 @@ function confirmDelete(kind,id){
 }
 
 /* ================================================================
+   VIEW: DIÁRIAS DE REFERÊNCIA
+   Diária média paga por mês × tipo de período (campo "Período / motivo").
+   Só noites pagas (cortesias e valor zero ficam fora); reservas que atravessam
+   meses são rateadas noite a noite. Janela: N meses antes e depois de hoje.
+   ================================================================ */
+const REF_TIPOS = [
+  {id:'comum',   label:'Dia comum'},
+  {id:'feriado', label:'Feriado'},
+  {id:'ferias',  label:'Férias'},
+  {id:'natal',   label:'Natal / Réveillon'},
+];
+function refTipoDe(periodo){
+  const t=String(periodo??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
+  if(/natal|reveillon/.test(t)) return 'natal';
+  if(/ferias|temporada/.test(t)) return 'ferias';
+  if(/feriado|carnaval|pascoa|prolongado|evento/.test(t)) return 'feriado';
+  if(t==='normal') return 'comum';
+  return null;
+}
+function refMonthLabel(idx){ return `${MESES_ABR[idx%12]}/${String(Math.floor(idx/12)).slice(-2)}`; }
+function computeRefData(){
+  const cells=new Map();        // "idx|tipo" -> {noites,receita,reservas:Set,min,max}
+  const semTipo=new Map();      // idx -> noites pagas sem tipo reconhecido
+  const comReserva=new Set();   // idx com qualquer noite bloqueada (todos os canais, inclui cortesias)
+  let first=null;
+  state.reservas.forEach(r=>{
+    if(!blocking(r)) return;
+    const noites=nightsOf(r);
+    noites.forEach(k=>{ const d=parseISO(k); comReserva.add(d.getFullYear()*12+d.getMonth()); });
+    const a=parseISO(r.checkin);
+    if(a){ const i=a.getFullYear()*12+a.getMonth(); if(first===null||i<first) first=i; }
+    const valor=Number(r.valorDiaria||0);
+    if(!channelMatches(r) || isCourtesy(r) || valor<=0) return;
+    const tipo=refTipoDe(r.periodo);
+    noites.forEach(k=>{
+      const d=parseISO(k), idx=d.getFullYear()*12+d.getMonth();
+      if(!tipo){ semTipo.set(idx,(semTipo.get(idx)||0)+1); return; }
+      const key=idx+'|'+tipo;
+      const c=cells.get(key)||{noites:0,receita:0,reservas:new Set(),min:Infinity,max:-Infinity};
+      c.noites++; c.receita+=valor; c.reservas.add(r.id); c.min=Math.min(c.min,valor); c.max=Math.max(c.max,valor);
+      cells.set(key,c);
+    });
+  });
+  return {cells,semTipo,comReserva,first};
+}
+function fmtRefValue(v){ return Math.round(v).toLocaleString('pt-BR'); }
+function refCellHTML(c,min,max){
+  if(!c) return '<div class="ref-cell ref-empty" role="cell" aria-label="Sem dado">—</div>';
+  const avg=c.receita/c.noites;
+  const p=max>min ? Math.round(12+(avg-min)/(max-min)*46) : 30;
+  const faixa=c.min===c.max ? `R$ ${fmtRefValue(c.min)}` : `R$ ${fmtRefValue(c.min)} a R$ ${fmtRefValue(c.max)}`;
+  const title=`${c.reservas.size} reserva(s) · ${faixa} por diária`;
+  return `<div class="ref-cell" role="cell" style="background:color-mix(in srgb,var(--teal) ${p}%,transparent)" title="${title}"><b>${fmtRefValue(avg)}</b><span>${c.noites} ${c.noites===1?'noite':'noites'}</span></div>`;
+}
+function viewDiarias(){
+  const root=document.getElementById('view-root');
+  const data=computeRefData();
+  if(data.first===null){
+    root.innerHTML=`<div class="card"><div class="empty-state">${icon('tag',24)}<b>Sem reservas cadastradas</b>A tabela aparece quando houver reservas na planilha.</div></div>`;
+    return;
+  }
+  const now=new Date(), cur=now.getFullYear()*12+now.getMonth();
+  const n=Math.min(12,Math.max(3,Number(state.refMonths)||3));
+  const end=cur+n;
+  const start=Math.min(Math.max(cur-n,data.first),end);
+
+  // Escala de cor estável: usa a menor e a maior diária média de toda a planilha.
+  const avgs=[...data.cells.values()].map(c=>c.receita/c.noites);
+  const min=avgs.length?Math.min(...avgs):0, max=avgs.length?Math.max(...avgs):0;
+
+  const header=`<div class="ref-grid" role="row"><div class="ref-head first" role="columnheader">Mês</div>${REF_TIPOS.map(t=>`<div class="ref-head" role="columnheader">${t.label}</div>`).join('')}</div>`;
+  let rows='', semTipoJanela=0;
+  const totais=Object.fromEntries(REF_TIPOS.map(t=>[t.id,{noites:0,receita:0,reservas:new Set(),min:Infinity,max:-Infinity}]));
+  for(let idx=start;idx<=end;idx++){
+    const has=data.comReserva.has(idx);
+    const sub = idx===cur ? 'hoje · em curso' : idx<cur ? (has?'realizado':'sem reservas') : (has?'com reservas':'livre');
+    semTipoJanela+=data.semTipo.get(idx)||0;
+    rows+=`<div class="ref-grid" role="row"><div class="ref-month ${idx===cur?'now':''}" role="rowheader"><b>${refMonthLabel(idx)}</b><span>${sub}</span></div>`+
+      REF_TIPOS.map(t=>{
+        const c=data.cells.get(idx+'|'+t.id);
+        if(c){ const tt=totais[t.id]; tt.noites+=c.noites; tt.receita+=c.receita; c.reservas.forEach(id=>tt.reservas.add(id)); tt.min=Math.min(tt.min,c.min); tt.max=Math.max(tt.max,c.max); }
+        return refCellHTML(c,min,max);
+      }).join('')+`</div>`;
+  }
+  const foot=`<div class="ref-grid" role="row"><div class="ref-month" role="rowheader"><b>Média</b><span>${refMonthLabel(start)}–${refMonthLabel(end)}</span></div>`+
+    REF_TIPOS.map(t=>refCellHTML(totais[t.id].noites?totais[t.id]:null,min,max)).join('')+`</div>`;
+
+  const options=Array.from({length:10},(_,i)=>i+3).map(v=>`<option value="${v}" ${v===n?'selected':''}>${v} meses</option>`).join('');
+  root.innerHTML=`
+  <div class="card">
+    <div class="card-head ref-card-head">
+      <div><h3>Diária média paga por mês e tipo de período</h3><span class="hint">${refMonthLabel(start)}–${refMonthLabel(end)} · ${channelLabel()} · valores em R$ por diária</span></div>
+      <div class="ref-toolbar"><label for="refMonths">Janela</label><select class="select" id="refMonths" aria-label="Meses antes e depois de hoje">${options}</select><label>antes e depois de hoje</label></div>
+    </div>
+    <div role="table" aria-label="Diária média paga por mês e tipo de período">${header}${rows}${foot}</div>
+    <div class="ref-legend"><span>Cor mais forte = diária maior</span><span class="ref-scale" aria-hidden="true"></span><span>· Traço = sem dado no período · Passe o mouse (ou toque) para ver a faixa e o nº de reservas</span></div>
+    <p class="ref-notes">Considera só noites pagas (cortesias ficam fora) de reservas Confirmadas, Concluídas e Pré-reservas; o valor é a média ponderada pelas noites. O tipo vem do campo “Período / motivo”: Dia comum = Normal; Feriado = Feriado, Carnaval, Páscoa, Final de semana prolongado e Evento local; Férias = Férias e Temporada de verão; Natal / Réveillon = Natal, Réveillon e Natal / Réveillon. Reservas que atravessam meses são divididas noite a noite.${semTipoJanela>0?` <b>${semTipoJanela} noite(s) paga(s) sem tipo definido (“Outro” ou vazio) ficaram fora da tabela.</b>`:''}</p>
+  </div>`;
+  document.getElementById('refMonths').addEventListener('change',e=>{ state.refMonths=Number(e.target.value); render(); });
+}
+
+/* ================================================================
    VIEW: RELATÓRIOS
    ================================================================ */
 function viewRelatorios(){
@@ -1763,11 +1895,11 @@ function render(){
   syncSidebar();
   document.getElementById('topbar').classList.toggle('agenda-view',state.view==='agenda');
   const periodFilter=document.querySelector('.period-filter');
-  if(periodFilter) periodFilter.style.display=state.view==='agenda'?'none':'';
+  if(periodFilter) periodFilter.style.display=(state.view==='agenda'||state.view==='diarias')?'none':'';
   syncPeriodSelects();
   syncChannelSelect();
   updateThemeIcon();
-  const map = {dashboard:viewDashboard, agenda:viewAgenda, reservas:viewReservas, pessoas:viewPessoas, despesas:viewDespesas, relatorios:viewRelatorios, config:viewConfig};
+  const map = {dashboard:viewDashboard, agenda:viewAgenda, diarias:viewDiarias, reservas:viewReservas, pessoas:viewPessoas, despesas:viewDespesas, relatorios:viewRelatorios, config:viewConfig};
   (map[state.view]||viewDashboard)();
 }
 
