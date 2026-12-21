@@ -261,10 +261,13 @@ select.select{padding:8px 30px 8px 11px; font-weight:600; font-size:13px;}
 
 /* ============ TABLES ============ */
 .reservas-table{font-size:12.5px;}
-.reservas-table td,.reservas-table th{padding-left:6px;padding-right:6px;}
 .reservas-table tbody td{padding-top:7px;padding-bottom:7px;}
 .reservas-table .res-casa{margin-left:8px;color:var(--text-3);font-size:11px;font-weight:500;}
-.reservas-table{min-width:0;}
+.reservas-table{min-width:1300px;table-layout:fixed;}
+.reservas-table td,.reservas-table th{padding-left:10px;padding-right:10px;overflow:hidden;text-overflow:ellipsis;}
+.reservas-table th:nth-child(3),.reservas-table td:nth-child(3),.reservas-table th:nth-child(4),.reservas-table td:nth-child(4){text-align:center;}
+.reservas-table th:nth-child(7),.reservas-table td:nth-child(7){padding-left:22px;}
+.reservas-table th:nth-child(8),.reservas-table td:nth-child(8){padding-left:14px;}
 .table-wrap{overflow-x:auto; border:1px solid var(--border-soft); border-radius:var(--radius-lg); background:var(--bg-2);}
 table{width:100%; border-collapse:collapse; font-size:13px; min-width:760px;}
 thead th{
@@ -509,7 +512,7 @@ legend{font-size:11.5px; font-weight:700; color:var(--teal); padding:0 6px; text
   .channel-select{grid-column:1 / -1;grid-row:3;width:100%;min-width:0;max-width:none;}
   #themeToggle{grid-column:2;grid-row:1;}
   /* Mantém a largura natural da tabela: o card desliza horizontalmente sem comprimir o hóspede. */
-  .reservas-table{min-width:900px !important;table-layout:auto;}
+  .reservas-table{min-width:1300px !important;}
   #topbar .source-status{display:none;}
   #topbar .actions .btn-primary{padding:9px 10px;}
   #topbar .actions .btn-primary svg{display:none;}
@@ -1391,6 +1394,7 @@ function viewReservas(){
   <div class="table-wrap">
     ${list.length===0? `<div class="empty-state">${icon('list',34)}<b>Nenhuma reserva encontrada</b>Ajuste os filtros ou atualize a planilha.</div>` : `
     <table class="reservas-table">
+      <colgroup><col style="width:6%"><col style="width:14.5%"><col style="width:8%"><col style="width:8%"><col style="width:5%"><col style="width:7.5%"><col style="width:9%"><col style="width:6.5%"><col style="width:8%"><col style="width:6%"><col style="width:8%"><col style="width:5.5%"><col style="width:8%"></colgroup>
       <thead><tr>
         <th>ID</th><th>Hóspede</th><th>Entrada</th><th>Saída</th><th class="num">Diárias</th><th class="num">Diária</th><th>Status</th><th>Canal</th>
         <th class="num">Receita</th><th class="num">Custos</th><th class="num">Lucro</th><th class="num">Margem</th><th class="num">Saldo</th>
