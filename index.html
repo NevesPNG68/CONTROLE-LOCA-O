@@ -260,6 +260,11 @@ select.select{padding:8px 30px 8px 11px; font-weight:600; font-size:13px;}
 .sum-chip .v{font-family:var(--font-mono); font-size:15px; font-weight:600; margin-top:3px;}
 
 /* ============ TABLES ============ */
+.reservas-table{font-size:12.5px;}
+.reservas-table td,.reservas-table th{padding-left:6px;padding-right:6px;}
+.reservas-table tbody td{padding-top:7px;padding-bottom:7px;}
+.reservas-table .res-casa{margin-left:8px;color:var(--text-3);font-size:11px;font-weight:500;}
+.reservas-table{min-width:0;}
 .table-wrap{overflow-x:auto; border:1px solid var(--border-soft); border-radius:var(--radius-lg); background:var(--bg-2);}
 table{width:100%; border-collapse:collapse; font-size:13px; min-width:760px;}
 thead th{
@@ -504,7 +509,7 @@ legend{font-size:11.5px; font-weight:700; color:var(--teal); padding:0 6px; text
   .channel-select{grid-column:1 / -1;grid-row:3;width:100%;min-width:0;max-width:none;}
   #themeToggle{grid-column:2;grid-row:1;}
   /* Mantém a largura natural da tabela: o card desliza horizontalmente sem comprimir o hóspede. */
-  .reservas-table{min-width:760px;table-layout:auto;}
+  .reservas-table{min-width:900px !important;table-layout:auto;}
   #topbar .source-status{display:none;}
   #topbar .actions .btn-primary{padding:9px 10px;}
   #topbar .actions .btn-primary svg{display:none;}
@@ -1387,17 +1392,18 @@ function viewReservas(){
     ${list.length===0? `<div class="empty-state">${icon('list',34)}<b>Nenhuma reserva encontrada</b>Ajuste os filtros ou atualize a planilha.</div>` : `
     <table class="reservas-table">
       <thead><tr>
-        <th>ID</th><th>Hóspede</th><th>Entrada</th><th>Saída</th><th class="num">Diárias</th><th>Status</th><th>Canal</th>
+        <th>ID</th><th>Hóspede</th><th>Entrada</th><th>Saída</th><th class="num">Diárias</th><th class="num">Diária</th><th>Status</th><th>Canal</th>
         <th class="num">Receita</th><th class="num">Custos</th><th class="num">Lucro</th><th class="num">Margem</th><th class="num">Saldo</th>
       </tr></thead>
       <tbody>
         ${list.map(r=>{ const c=computeR(r); const isConflict=conflictSet.has(r.id);
           return `<tr>
             <td><span class="pill pill-${isConflict?'coral':'muted'}">${r.id}</span></td>
-            <td><b>${r.hospede}</b><small style="display:block;color:var(--text-3);font-size:11px;">${r.imovel||'Casa Cinza'}</small></td>
+            <td><b>${r.hospede}</b><small class="res-casa">${r.imovel||'Casa Cinza'}</small></td>
             <td class="num">${fmtDate(r.checkin)}</td>
             <td class="num">${fmtDate(r.checkout)}</td>
             <td class="num">${c.nights}</td>
+            <td class="num">${fmtMoney(Number(r.valorDiaria||0))}</td>
             <td><span class="pill pill-${STATUS_COLOR[r.status]}"><i class="pill-dot"></i>${r.status}</span></td>
             <td>${r.canal}</td>
             <td class="num">${fmtMoney(c.grossRevenue)}</td>
