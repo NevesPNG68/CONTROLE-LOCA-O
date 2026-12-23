@@ -1813,7 +1813,6 @@ function viewDiarias(){
     </div>
     <div role="table" aria-label="Diária média paga por mês e tipo de período">${header}${rows}${foot}</div>
     <div class="ref-legend"><span>Cor mais forte = diária maior</span><span class="ref-scale" aria-hidden="true"></span><span>· Traço = sem dado no período · Clique (ou toque) numa célula para ver as diárias que formaram a média</span></div>
-    <p class="ref-notes">Considera só noites pagas (cortesias ficam fora) de reservas Confirmadas, Concluídas e Pré-reservas; o valor é a média ponderada pelas noites. O tipo é definido noite a noite pelo calendário oficial (${hol.local?'cálculo local dos feriados nacionais, pois a consulta online falhou':(hol.fontes.join(' / ')||'BrasilAPI')}), não pelo campo “Período / motivo”: Natal = noites de 24 e 25/12; Réveillon = noites de 30/12, 31/12 e 01/01; Feriado = noite do feriado nacional e a anterior, mais o fim de semana quando cai na segunda ou terça e a emenda quando cai na quinta ou sexta; Dia comum = demais noites.</p>
   </div>`;
   document.getElementById('refMonths').addEventListener('change',e=>{ state.refMonths=Number(e.target.value); render(); });
   root.querySelectorAll('.ref-cell[data-ref]').forEach(el=>{
